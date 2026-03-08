@@ -5,7 +5,7 @@ import { matchJobsForUser } from '../services/matchingService.js';
 export async function listMatchedJobs(req, res, next) {
   try {
     const matches = await prisma.jobMatch.findMany({
-      where: { userId: req.user.sub },
+      where: { organizationId: req.tenantId, userId: req.userId },
       include: { job: true },
       orderBy: { matchScore: 'desc' }
     });
@@ -18,7 +18,7 @@ export async function listMatchedJobs(req, res, next) {
 export async function listApplications(req, res, next) {
   try {
     const applications = await prisma.application.findMany({
-      where: { userId: req.user.sub },
+      where: { organizationId: req.tenantId, userId: req.userId },
       include: { job: true },
       orderBy: { createdAt: 'desc' }
     });
@@ -30,7 +30,7 @@ export async function listApplications(req, res, next) {
 
 export async function triggerScrape(req, res, next) {
   try {
-    const result = await runScrapingCycle();
+    const result = await runScrapingCycle(req.tenantId);
     return res.json({ result });
   } catch (e) {
     return next(e);
@@ -39,7 +39,7 @@ export async function triggerScrape(req, res, next) {
 
 export async function triggerMatch(req, res, next) {
   try {
-    const result = await matchJobsForUser(req.user.sub);
+    const result = await matchJobsForUser(req.tenantId, req.userId);
     return res.json({ result });
   } catch (e) {
     return next(e);
@@ -48,6 +48,11 @@ export async function triggerMatch(req, res, next) {
 
 export async function updateApplication(req, res, next) {
   try {
+    const existing = await prisma.application.findFirst({
+      where: { id: req.params.id, organizationId: req.tenantId, userId: req.userId }
+    });
+    if (!existing) return res.status(404).json({ error: 'Application not found in tenant' });
+
     const app = await prisma.application.update({
       where: { id: req.params.id },
       data: {

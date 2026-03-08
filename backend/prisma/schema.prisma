@@ -1,5 +1,6 @@
 generator client {
-  provider = "prisma-client-js"
+  provider      = "prisma-client-js"
+  binaryTargets = ["native", "debian-openssl-3.0.x"]
 }
 
 datasource db {
@@ -27,26 +28,152 @@ enum NotificationType {
   INTERVIEW_INVITE
 }
 
-model User {
-  id             String         @id @default(uuid())
-  email          String         @unique
-  passwordHash   String
-  fullName       String
-  phone          String?
-  telegramChatId String?
-  location       String?
-  desiredSalary  Int?
-  createdAt      DateTime       @default(now())
-  updatedAt      DateTime       @updatedAt
+enum SubscriptionStatus {
+  ACTIVE
+  TRIALING
+  CANCELED
+  PAST_DUE
+  INCOMPLETE
+}
 
-  cvs            Cv[]
-  matches        JobMatch[]
-  applications   Application[]
-  notifications  Notification[]
+enum PlanCode {
+  FREE
+  PRO
+}
+
+model User {
+  id              String   @id @default(uuid())
+  email           String   @unique
+  passwordHash    String
+  fullName        String
+  phone           String?
+  telegramChatId  String?
+  location        String?
+  desiredSalary   Int?
+  isPlatformAdmin Boolean  @default(false)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  organizationUsers OrganizationUser[]
+  cvs               Cv[]
+  matches           JobMatch[]
+  applications      Application[]
+  notifications     Notification[]
+  billingEvents     BillingEvent[]
+}
+
+model Organization {
+  id          String   @id @default(uuid())
+  name        String
+  slug        String   @unique
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  users         OrganizationUser[]
+  cvs           Cv[]
+  jobs          Job[]
+  matches       JobMatch[]
+  applications  Application[]
+  notifications Notification[]
+  subscriptions Subscription[]
+  usageLimits   UsageLimit[]
+  billingEvents BillingEvent[]
+}
+
+model Role {
+  id          String   @id @default(uuid())
+  key         String   @unique
+  name        String
+  description String?
+  createdAt   DateTime @default(now())
+
+  organizationUsers OrganizationUser[]
+}
+
+model OrganizationUser {
+  id             String   @id @default(uuid())
+  organizationId String
+  userId         String
+  roleId         String
+  createdAt      DateTime @default(now())
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  user         User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role         Role         @relation(fields: [roleId], references: [id])
+
+  @@unique([organizationId, userId])
+  @@index([userId])
+}
+
+model Plan {
+  id               String   @id @default(uuid())
+  code             PlanCode @unique
+  name             String
+  priceMonthlyUsd  Int
+  jobMatchesPerWeek Int?
+  aiRequestsPerWeek Int?
+  autoApplyEnabled Boolean
+  createdAt        DateTime @default(now())
+
+  subscriptions Subscription[]
+}
+
+model Subscription {
+  id                 String             @id @default(uuid())
+  organizationId     String
+  planId             String
+  provider           String             @default("stripe")
+  stripeCustomerId   String?
+  stripeSubscriptionId String?
+  status             SubscriptionStatus @default(ACTIVE)
+  currentPeriodStart DateTime?
+  currentPeriodEnd   DateTime?
+  createdAt          DateTime           @default(now())
+  updatedAt          DateTime           @updatedAt
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  plan         Plan         @relation(fields: [planId], references: [id])
+  events       BillingEvent[]
+
+  @@unique([organizationId])
+  @@index([organizationId, status])
+}
+
+model BillingEvent {
+  id              String   @id @default(uuid())
+  organizationId  String
+  subscriptionId  String?
+  userId          String?
+  eventType       String
+  providerEventId String?
+  payload         Json?
+  createdAt       DateTime @default(now())
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  subscription Subscription? @relation(fields: [subscriptionId], references: [id], onDelete: SetNull)
+  user         User? @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([organizationId, createdAt])
+}
+
+model UsageLimit {
+  id               String   @id @default(uuid())
+  organizationId   String
+  weekStart        DateTime
+  jobMatchesCount  Int      @default(0)
+  autoApplyCount   Int      @default(0)
+  aiRequestsCount  Int      @default(0)
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@unique([organizationId, weekStart])
 }
 
 model Cv {
   id                  String   @id @default(uuid())
+  organizationId      String
   userId              String
   fileName            String
   filePath            String
@@ -60,13 +187,15 @@ model Cv {
   createdAt           DateTime @default(now())
   updatedAt           DateTime @updatedAt
 
-  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  user         User         @relation(fields: [userId], references: [id], onDelete: Cascade)
 
-  @@index([userId])
+  @@index([organizationId, userId])
 }
 
 model Job {
   id              String   @id @default(uuid())
+  organizationId  String
   source          String
   externalId      String?
   jobTitle        String
@@ -78,16 +207,18 @@ model Job {
   postedDate      DateTime?
   createdAt       DateTime @default(now())
 
-  matches         JobMatch[]
-  applications    Application[]
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  matches      JobMatch[]
+  applications Application[]
 
-  @@index([source])
-  @@index([createdAt])
-  @@unique([source, externalId])
+  @@index([organizationId, source])
+  @@index([organizationId, createdAt])
+  @@unique([organizationId, source, externalId])
 }
 
 model JobMatch {
   id               String   @id @default(uuid())
+  organizationId   String
   userId           String
   jobId            String
   cvId             String
@@ -101,15 +232,17 @@ model JobMatch {
   coverLetter      String?
   createdAt        DateTime @default(now())
 
-  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
-  job  Job  @relation(fields: [jobId], references: [id], onDelete: Cascade)
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  user         User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  job          Job          @relation(fields: [jobId], references: [id], onDelete: Cascade)
 
-  @@unique([userId, jobId])
-  @@index([matchScore])
+  @@unique([organizationId, userId, jobId])
+  @@index([organizationId, matchScore])
 }
 
 model Application {
   id               String            @id @default(uuid())
+  organizationId   String
   userId           String
   jobId            String
   cvId             String?
@@ -121,24 +254,27 @@ model Application {
   createdAt        DateTime          @default(now())
   updatedAt        DateTime          @updatedAt
 
-  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
-  job  Job  @relation(fields: [jobId], references: [id], onDelete: Cascade)
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  user         User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  job          Job          @relation(fields: [jobId], references: [id], onDelete: Cascade)
 
-  @@unique([userId, jobId])
-  @@index([status])
+  @@unique([organizationId, userId, jobId])
+  @@index([organizationId, status])
 }
 
 model Notification {
-  id          String              @id @default(uuid())
-  userId      String
-  channel     NotificationChannel
-  type        NotificationType
-  message     String
-  sent        Boolean             @default(false)
-  sentAt      DateTime?
-  createdAt   DateTime            @default(now())
+  id             String              @id @default(uuid())
+  organizationId String
+  userId         String
+  channel        NotificationChannel
+  type           NotificationType
+  message        String
+  sent           Boolean             @default(false)
+  sentAt         DateTime?
+  createdAt      DateTime            @default(now())
 
-  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  user         User         @relation(fields: [userId], references: [id], onDelete: Cascade)
 
-  @@index([userId, sent])
+  @@index([organizationId, userId, sent])
 }

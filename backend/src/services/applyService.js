@@ -2,6 +2,7 @@ import { chromium } from 'playwright';
 import { prisma } from '../config/db.js';
 import { env } from '../config/env.js';
 import { notifyQueue } from '../queues/queues.js';
+import { consumeUsage } from './usageService.js';
 
 async function fillBestEffort(page, selectorCandidates, value) {
   for (const selector of selectorCandidates) {
@@ -14,11 +15,18 @@ async function fillBestEffort(page, selectorCandidates, value) {
   return false;
 }
 
-export async function autoApply({ userId, jobId, cvId }) {
+export async function autoApply({ tenantId, userId, jobId, cvId }) {
+  let effectiveTenantId = tenantId;
+  if (!effectiveTenantId) {
+    const membership = await prisma.organizationUser.findFirst({ where: { userId } });
+    if (!membership) throw new Error('Tenant context missing for auto apply');
+    effectiveTenantId = membership.organizationId;
+  }
+
   const [user, job, cv] = await Promise.all([
     prisma.user.findUnique({ where: { id: userId } }),
-    prisma.job.findUnique({ where: { id: jobId } }),
-    prisma.cv.findUnique({ where: { id: cvId } })
+    prisma.job.findFirst({ where: { id: jobId, organizationId: effectiveTenantId } }),
+    prisma.cv.findFirst({ where: { id: cvId, organizationId: effectiveTenantId } })
   ]);
 
   if (!user || !job || !cv) throw new Error('Application context missing');
@@ -56,8 +64,9 @@ export async function autoApply({ userId, jobId, cvId }) {
     }
 
     await prisma.application.upsert({
-      where: { userId_jobId: { userId, jobId } },
+      where: { organizationId_userId_jobId: { organizationId: effectiveTenantId, userId, jobId } },
       create: {
+        organizationId: effectiveTenantId,
         userId,
         jobId,
         cvId,
@@ -74,7 +83,9 @@ export async function autoApply({ userId, jobId, cvId }) {
     });
 
     if (submitted) {
+      await consumeUsage(effectiveTenantId, 'autoApplyCount', 1);
       await notifyQueue.add('notify-applied', {
+        tenantId: effectiveTenantId,
         userId,
         message: `Application submitted: ${job.jobTitle} at ${job.company}`,
         type: 'JOB_APPLIED'

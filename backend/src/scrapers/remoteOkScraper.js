@@ -3,7 +3,8 @@ import { env } from '../config/env.js';
 
 export async function scrapeRemoteOkJobs() {
   return withBrowser(async (page) => {
-    const url = 'https://remoteok.com/remote-dev-jobs';
+    const slug = env.jobSearchQuery.toLowerCase().trim().replace(/\s+/g, '-');
+    const url = `https://remoteok.com/remote-${slug}-jobs`;
     await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 45000 });
     await pause(env.scraperRateLimitMs);
 

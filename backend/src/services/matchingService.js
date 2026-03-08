@@ -2,6 +2,7 @@ import { prisma } from '../config/db.js';
 import { generateTailoredDocuments } from './aiService.js';
 import { env } from '../config/env.js';
 import { autoApplyQueue, notifyQueue } from '../queues/queues.js';
+import { consumeUsage, enforceFeatureGate } from './usageService.js';
 
 function tokenize(text = '') {
   return new Set(text.toLowerCase().split(/[^a-z0-9+#.]+/).filter(Boolean));
@@ -27,15 +28,31 @@ function scoreSalary(desired, salaryText) {
   return offered >= desired ? 1 : Math.max(0, offered / desired);
 }
 
-export async function matchJobsForUser(userId) {
-  const user = await prisma.user.findUnique({ where: { id: userId }, include: { cvs: { orderBy: { createdAt: 'desc' }, take: 1 } } });
-  if (!user?.cvs?.length) return { processed: 0 };
+export async function matchJobsForUser(organizationId, userId) {
+  const user = await prisma.user.findUnique({
+    where: { id: userId },
+    include: {
+      cvs: {
+        where: { organizationId },
+        orderBy: { createdAt: 'desc' },
+        take: 1
+      }
+    }
+  });
+
+  if (!user?.cvs?.length) return { processed: 0, reason: 'no_cv' };
 
   const cv = user.cvs[0];
-  const jobs = await prisma.job.findMany({ take: 300, orderBy: { createdAt: 'desc' } });
+  const jobs = await prisma.job.findMany({ where: { organizationId }, take: 300, orderBy: { createdAt: 'desc' } });
 
   let processed = 0;
   for (const job of jobs) {
+    try {
+      await enforceFeatureGate(organizationId, 'JOB_MATCH');
+    } catch {
+      break;
+    }
+
     const skillsScore = overlapScore(new Set(cv.skills.map((s) => s.toLowerCase())), tokenize(job.jobDescription));
     const experienceScore = overlapScore(tokenize(cv.experienceSummary || ''), tokenize(job.jobDescription));
     const titleScore = overlapScore(new Set(cv.jobTitles.map((t) => t.toLowerCase())), tokenize(job.jobTitle));
@@ -50,8 +67,15 @@ export async function matchJobsForUser(userId) {
       salaryScore * 10;
 
     const match = await prisma.jobMatch.upsert({
-      where: { userId_jobId: { userId, jobId: job.id } },
+      where: {
+        organizationId_userId_jobId: {
+          organizationId,
+          userId,
+          jobId: job.id
+        }
+      },
       create: {
+        organizationId,
         userId,
         jobId: job.id,
         cvId: cv.id,
@@ -73,23 +97,43 @@ export async function matchJobsForUser(userId) {
       }
     });
 
+    await consumeUsage(organizationId, 'jobMatchesCount', 1);
+
     if (matchScore >= env.autoApplyMinScore) {
-      const docs = await generateTailoredDocuments({
-        cvText: cv.rawText,
-        jobDescription: job.jobDescription,
-        userName: user.fullName
-      });
+      try {
+        await enforceFeatureGate(organizationId, 'AI_REQUEST');
+        const docs = await generateTailoredDocuments({
+          cvText: cv.rawText,
+          jobDescription: job.jobDescription,
+          userName: user.fullName
+        });
 
-      await prisma.jobMatch.update({
-        where: { id: match.id },
-        data: {
-          tailoredResume: docs.tailoredResume,
-          coverLetter: docs.coverLetter
-        }
-      });
+        await consumeUsage(organizationId, 'aiRequestsCount', 1);
 
-      await autoApplyQueue.add('auto-apply-job', { userId, jobId: job.id, cvId: cv.id }, { removeOnComplete: 200, removeOnFail: 200 });
+        await prisma.jobMatch.update({
+          where: { id: match.id },
+          data: {
+            tailoredResume: docs.tailoredResume,
+            coverLetter: docs.coverLetter
+          }
+        });
+      } catch {
+        // Free plan can continue matching without AI docs.
+      }
+
+      try {
+        await enforceFeatureGate(organizationId, 'AUTO_APPLY');
+        await autoApplyQueue.add(
+          'auto-apply-job',
+          { tenantId: organizationId, userId, jobId: job.id, cvId: cv.id },
+          { removeOnComplete: 200, removeOnFail: 200 }
+        );
+      } catch {
+        // Auto-apply is gated by plan.
+      }
+
       await notifyQueue.add('notify-high-match', {
+        tenantId: organizationId,
         userId,
         message: `High match job found: ${job.jobTitle} at ${job.company} (${Math.round(matchScore)}%)`,
         type: 'HIGH_MATCH_FOUND'

@@ -13,3 +13,14 @@ export async function registerRepeatableJobs() {
     { name: 'scrape-cycle', data: {} }
   );
 }
+
+export async function getQueueMetrics() {
+  const [scrape, match, autoApply, notify] = await Promise.all([
+    scrapeQueue.getJobCounts(),
+    matchQueue.getJobCounts(),
+    autoApplyQueue.getJobCounts(),
+    notifyQueue.getJobCounts()
+  ]);
+
+  return { scrape, match, autoApply, notify };
+}

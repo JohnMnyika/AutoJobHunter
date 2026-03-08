@@ -9,6 +9,7 @@ export default function RegisterPage() {
   const router = useRouter();
   const [form, setForm] = useState({
     fullName: '',
+    organizationName: '',
     email: '',
     password: '',
     location: '',
@@ -49,6 +50,12 @@ export default function RegisterPage() {
           placeholder="Email"
           value={form.email}
           onChange={(e) => setForm((s) => ({ ...s, email: e.target.value }))}
+        />
+        <input
+          className="input"
+          placeholder="Organization name"
+          value={form.organizationName}
+          onChange={(e) => setForm((s) => ({ ...s, organizationName: e.target.value }))}
         />
         <input
           className="input"

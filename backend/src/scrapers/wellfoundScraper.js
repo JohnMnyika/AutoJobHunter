@@ -3,7 +3,11 @@ import { env } from '../config/env.js';
 
 export async function scrapeWellfoundJobs() {
   return withBrowser(async (page) => {
-    const url = 'https://wellfound.com/jobs';
+    const params = new URLSearchParams({
+      q: env.jobSearchQuery,
+      location: `${env.jobSearchLocation}, ${env.jobSearchCountry}`
+    });
+    const url = `https://wellfound.com/jobs?${params.toString()}`;
     await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 45000 });
     await pause(env.scraperRateLimitMs);
 

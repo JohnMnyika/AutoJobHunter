@@ -23,9 +23,15 @@ async function sendTelegram(chatId, text) {
   return res.ok;
 }
 
-export async function sendNotification({ userId, message, type }) {
+export async function sendNotification({ tenantId, userId, message, type }) {
   const user = await prisma.user.findUnique({ where: { id: userId } });
   if (!user) return;
+  let effectiveTenantId = tenantId;
+  if (!effectiveTenantId) {
+    const membership = await prisma.organizationUser.findFirst({ where: { userId } });
+    if (!membership) return;
+    effectiveTenantId = membership.organizationId;
+  }
 
   const payloads = [];
 
@@ -60,6 +66,7 @@ export async function sendNotification({ userId, message, type }) {
   for (const p of payloads) {
     await prisma.notification.create({
       data: {
+        organizationId: effectiveTenantId,
         userId,
         channel: p.channel,
         type,
@@ -69,4 +76,13 @@ export async function sendNotification({ userId, message, type }) {
       }
     });
   }
+
+  await prisma.billingEvent.create({
+    data: {
+      organizationId: effectiveTenantId,
+      userId,
+      eventType: 'notification_sent',
+      payload: { type, channels: payloads.map((p) => p.channel) }
+    }
+  });
 }

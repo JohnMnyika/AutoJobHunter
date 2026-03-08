@@ -24,7 +24,7 @@ export async function parseCvFile(file) {
   throw new Error('Unsupported file type. Upload PDF or DOCX.');
 }
 
-export async function saveCv(userId, file, rawText) {
+export async function saveCv(organizationId, userId, file, rawText) {
   await ensureUploadDir();
   const fileName = `${Date.now()}-${file.originalname.replace(/\s+/g, '_')}`;
   const filePath = path.join(uploadDir, fileName);
@@ -35,6 +35,7 @@ export async function saveCv(userId, file, rawText) {
 
   return prisma.cv.create({
     data: {
+      organizationId,
       userId,
       fileName: file.originalname,
       filePath,

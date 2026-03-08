@@ -1,9 +1,9 @@
 import { Router } from 'express';
-import { authRequired } from '../middleware/auth.js';
+import { authRequired, tenantRequired } from '../middleware/auth.js';
 import { myNotifications } from '../controllers/notificationController.js';
 
 const router = Router();
 
-router.get('/', authRequired, myNotifications);
+router.get('/', authRequired, tenantRequired, myNotifications);
 
 export default router;

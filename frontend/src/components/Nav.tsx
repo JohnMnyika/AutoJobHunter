@@ -6,6 +6,8 @@ import { clearToken } from '@/lib/api';
 
 const links = [
   { href: '/dashboard', label: 'Dashboard' },
+  { href: '/billing', label: 'Billing' },
+  { href: '/onboarding', label: 'Onboarding' },
   { href: '/admin', label: 'Admin' }
 ];
 

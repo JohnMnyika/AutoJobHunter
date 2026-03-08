@@ -54,7 +54,9 @@ export default function AdminPage() {
             {users.map((u) => (
               <div key={u.id} className="border rounded p-2 text-sm">
                 <div>{u.fullName} ({u.email})</div>
-                <div>CVs: {u._count.cvs} | Matches: {u._count.matches} | Applications: {u._count.applications}</div>
+                <div>
+                  {u.organizationUsers?.map((ou: any) => `${ou.organization.name} (${ou.role.key})`).join(' | ') || 'No orgs'}
+                </div>
               </div>
             ))}
           </div>

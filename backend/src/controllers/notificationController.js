@@ -3,7 +3,7 @@ import { prisma } from '../config/db.js';
 export async function myNotifications(req, res, next) {
   try {
     const notifications = await prisma.notification.findMany({
-      where: { userId: req.user.sub },
+      where: { organizationId: req.tenantId, userId: req.userId },
       orderBy: { createdAt: 'desc' },
       take: 100
     });

@@ -3,7 +3,11 @@ import { env } from '../config/env.js';
 
 export async function scrapeIndeedJobs() {
   return withBrowser(async (page) => {
-    const url = 'https://www.indeed.com/jobs?q=software+engineer&l=remote';
+    const params = new URLSearchParams({
+      q: env.jobSearchQuery,
+      l: `${env.jobSearchLocation}, ${env.jobSearchCountry}`
+    });
+    const url = `https://ke.indeed.com/jobs?${params.toString()}`;
     await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 45000 });
     await pause(env.scraperRateLimitMs);
 

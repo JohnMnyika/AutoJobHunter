@@ -8,6 +8,8 @@ AutoJobHunter is a full-stack AI job hunting system that:
 - Auto-applies to high-score jobs with Playwright
 - Tracks applications, interviews, and rejections in a dashboard
 
+This repository now includes a SaaS-ready multi-tenant architecture. See [SAAS_ARCHITECTURE.md](/home/spike/Desktop/Projects/AutoJobHunter/SAAS_ARCHITECTURE.md).
+
 ## Stack
 - Frontend: Next.js + React + Tailwind
 - Backend: Node.js + Express
@@ -16,6 +18,7 @@ AutoJobHunter is a full-stack AI job hunting system that:
 - Automation: Playwright
 - Queue/Cron: Redis + BullMQ
 - Deployment: Docker + Docker Compose
+- Reverse Proxy: Nginx
 
 ## Repository Layout
 - `backend`: API, workers, scrapers, CV parsing, matching, auto-apply engine
@@ -81,6 +84,7 @@ docker compose exec backend npm run seed
 6. Access:
 - Frontend: http://localhost:3000
 - Backend API: http://localhost:4000
+- Nginx entrypoint: http://localhost
 - Health check: http://localhost:4000/health
 
 ## Local Setup (without Docker)
@@ -93,6 +97,16 @@ npx prisma generate
 npx prisma migrate dev --name init
 npm run dev
 ```
+
+## SaaS Migration Notes
+This project now uses a multi-tenant Prisma schema. If you are upgrading from the old single-user schema in development, run a fresh migration reset:
+
+```bash
+docker compose exec backend npx prisma migrate reset --force
+docker compose exec backend npm run seed
+```
+
+For production, create and apply explicit migration files in CI/CD.
 
 In another terminal for worker:
 ```bash
@@ -115,6 +129,13 @@ npm run dev
 - `OPENAI_API_KEY`
 - `REDIS_URL`
 - `FRONTEND_URL`
+- `JOB_SEARCH_QUERY` (example: `software engineer`)
+- `JOB_SEARCH_LOCATION` (example: `Nairobi`)
+- `JOB_SEARCH_COUNTRY` (example: `Kenya`)
+- `STRIPE_SECRET_KEY`
+- `STRIPE_WEBHOOK_SECRET`
+- `STRIPE_PRO_PRICE_ID`
+- `APP_BASE_URL`
 - SMTP/Twilio/Telegram values for notifications
 
 ### frontend/.env.local
@@ -140,6 +161,17 @@ npm run dev
 
 ### Notifications
 - `GET /api/notifications`
+
+### Organizations
+- `POST /api/org/create`
+- `POST /api/org/invite`
+- `GET /api/org/users`
+
+### Subscription & Usage
+- `GET /api/subscription`
+- `POST /api/subscription/upgrade`
+- `POST /api/subscription/webhook`
+- `GET /api/usage`
 
 ### Admin
 - `GET /api/admin/users`

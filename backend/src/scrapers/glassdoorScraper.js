@@ -3,7 +3,13 @@ import { env } from '../config/env.js';
 
 export async function scrapeGlassdoorJobs() {
   return withBrowser(async (page) => {
-    const url = 'https://www.glassdoor.com/Job/software-engineer-jobs-SRCH_KO0,17.htm';
+    const params = new URLSearchParams({
+      sc: 'keyword',
+      sc_keyword: env.jobSearchQuery,
+      locT: 'C',
+      locKeyword: `${env.jobSearchLocation}, ${env.jobSearchCountry}`
+    });
+    const url = `https://www.glassdoor.com/Job/jobs.htm?${params.toString()}`;
     await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 45000 });
     await pause(env.scraperRateLimitMs);
 
