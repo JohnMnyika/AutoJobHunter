@@ -1,0 +1,144 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum ApplicationStatus {
+  PENDING
+  APPLIED
+  INTERVIEW
+  REJECTED
+  FAILED
+}
+
+enum NotificationChannel {
+  EMAIL
+  TELEGRAM
+  SMS
+}
+
+enum NotificationType {
+  HIGH_MATCH_FOUND
+  JOB_APPLIED
+  INTERVIEW_INVITE
+}
+
+model User {
+  id             String         @id @default(uuid())
+  email          String         @unique
+  passwordHash   String
+  fullName       String
+  phone          String?
+  telegramChatId String?
+  location       String?
+  desiredSalary  Int?
+  createdAt      DateTime       @default(now())
+  updatedAt      DateTime       @updatedAt
+
+  cvs            Cv[]
+  matches        JobMatch[]
+  applications   Application[]
+  notifications  Notification[]
+}
+
+model Cv {
+  id                  String   @id @default(uuid())
+  userId              String
+  fileName            String
+  filePath            String
+  rawText             String
+  skills              String[]
+  experienceSummary   String?
+  educationSummary    String?
+  jobTitles           String[]
+  embedding           Float[]
+  optimizedResumePath String?
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+model Job {
+  id              String   @id @default(uuid())
+  source          String
+  externalId      String?
+  jobTitle        String
+  company         String
+  location        String?
+  salary          String?
+  jobDescription  String
+  applicationLink String
+  postedDate      DateTime?
+  createdAt       DateTime @default(now())
+
+  matches         JobMatch[]
+  applications    Application[]
+
+  @@index([source])
+  @@index([createdAt])
+  @@unique([source, externalId])
+}
+
+model JobMatch {
+  id               String   @id @default(uuid())
+  userId           String
+  jobId            String
+  cvId             String
+  skillsScore      Float
+  experienceScore  Float
+  titleScore       Float
+  locationScore    Float
+  salaryScore      Float
+  matchScore       Float
+  tailoredResume   String?
+  coverLetter      String?
+  createdAt        DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  job  Job  @relation(fields: [jobId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, jobId])
+  @@index([matchScore])
+}
+
+model Application {
+  id               String            @id @default(uuid())
+  userId           String
+  jobId            String
+  cvId             String?
+  status           ApplicationStatus @default(PENDING)
+  appliedAt        DateTime?
+  interviewAt      DateTime?
+  rejectionReason  String?
+  botLogs          String?
+  createdAt        DateTime          @default(now())
+  updatedAt        DateTime          @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  job  Job  @relation(fields: [jobId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, jobId])
+  @@index([status])
+}
+
+model Notification {
+  id          String              @id @default(uuid())
+  userId      String
+  channel     NotificationChannel
+  type        NotificationType
+  message     String
+  sent        Boolean             @default(false)
+  sentAt      DateTime?
+  createdAt   DateTime            @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, sent])
+}
